@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>dreamProxy</title>
+    <link href="assets/css/popup.css" rel="stylesheet">
+</head>
+<body style="display: none;">
+
+<div class="reg-line"></div>
+
+<header class="head">
+    <span class="brand">dreamProxy</span>
+    <span class="head-status">
+        <span class="dot" id="st-dot"></span>
+        <span id="st-caption">__MSG_STATUS_OFF__</span>
+    </span>
+</header>
+
+<section class="status">
+    <div class="status-row">
+        <span class="pdisplay" id="st-display">off</span>
+        <span class="check-res" id="check-res"></span>
+    </div>
+    <div class="actions">
+        <button class="btn btn-solid" id="btn-power">__MSG_BTN_CONNECT__</button>
+        <button class="btn" id="btn-check">__MSG_BTN_CHECK__ ↗</button>
+    </div>
+</section>
+
+<nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="proxies">__MSG_TAB_PROXIES__</button>
+    <button class="tab" data-tab="rules">__MSG_TAB_RULES__</button>
+    <button class="tab" data-tab="domains">__MSG_TAB_DOMAINS__</button>
+    <button class="tab" data-tab="settings">__MSG_TAB_SETTINGS__</button>
+</nav>
+
+<main>
+
+    <section class="panel active" id="panel-proxies">
+        <div class="panel-bar">
+            <a href="#" class="link" id="btn-check-all">↗ __MSG_PROXIES_CHECK_ALL__</a>
+            <a href="#" class="link" id="btn-import-toggle">__MSG_PROXIES_IMPORT__ ↓</a>
+        </div>
+
+        <div class="import" id="import-box" hidden>
+            <textarea id="import_proxy" rows="8" spellcheck="false"></textarea>
+            <button class="btn btn-solid w100" id="btn-save-list">__MSG_BTN_SAVE__</button>
+        </div>
+
+        <div class="plist" id="plist"></div>
+    </section>
+
+    <section class="panel" id="panel-rules">
+        <div class="mode-switch" id="mode-switch">
+            <div class="mode-slider" id="mode-slider"></div>
+            <button class="mode-opt active" data-mode="black">
+                <span class="mode-name">__MSG_MODE_BLACK__</span>
+                <span class="mode-hint">__MSG_MODE_BLACK_HINT__</span>
+            </button>
+            <button class="mode-opt" data-mode="white">
+                <span class="mode-name">__MSG_MODE_WHITE__</span>
+                <span class="mode-hint">__MSG_MODE_WHITE_HINT__</span>
+            </button>
+        </div>
+
+        <div class="panel-bar">
+            <span class="cap" id="rules-count"></span>
+            <span class="bar-links">
+                <a href="#" class="link" id="btn-add-current">↗ __MSG_RULES_ADD_CURRENT__</a>
+                <a href="#" class="link" id="btn-export-rules">↗ __MSG_EXPORT__</a>
+            </span>
+        </div>
+
+        <textarea id="rules" rows="12" spellcheck="false"></textarea>
+        <button class="btn btn-solid w100" id="btn-save-rules">__MSG_BTN_SAVE__</button>
+    </section>
+
+    <section class="panel" id="panel-domains">
+        <div class="cap" id="domains-host">__MSG_DOMAINS_EMPTY__</div>
+        <div class="dlist" id="dlist"></div>
+        <div class="actions three">
+            <button class="btn" id="btn-dom-black">→ __MSG_MODE_BLACK__</button>
+            <button class="btn" id="btn-dom-white">→ __MSG_MODE_WHITE__</button>
+            <button class="btn" id="btn-dom-copy">__MSG_DOMAINS_COPY__</button>
+        </div>
+    </section>
+
+    <section class="panel" id="panel-settings">
+        <p class="cap">__MSG_SETTINGS_INFO__</p>
+
+        <label class="check">
+            <input type="checkbox" id="reload_current_tab">
+            <span class="box"></span>
+            <span>__MSG_OPT_RELOAD_CURRENT__</span>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="reload_other_tabs">
+            <span class="box"></span>
+            <span>__MSG_OPT_RELOAD_OTHER__</span>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="remove_cookies">
+            <span class="box"></span>
+            <span>__MSG_OPT_COOKIES__</span>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="remove_cache">
+            <span class="box"></span>
+            <span>__MSG_OPT_CACHE__</span>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="proxy_local">
+            <span class="box"></span>
+            <span>__MSG_OPT_PROXY_LOCAL__</span>
+        </label>
+    </section>
+
+</main>
+
+<footer>dreamProxy · 4.0</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="assets/js/popup.js"></script>
+
+</body>
+</html>

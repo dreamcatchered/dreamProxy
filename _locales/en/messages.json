@@ -1,0 +1,128 @@
+{
+  "extName": {
+    "message": "dreamProxy"
+  },
+  "extDescr": {
+    "message": "Proxy switcher with black/white domain lists, liveness checks and domain collector"
+  },
+  "STATUS_ON": {
+    "message": "connected"
+  },
+  "STATUS_OFF": {
+    "message": "disconnected"
+  },
+  "BTN_CONNECT": {
+    "message": "connect"
+  },
+  "BTN_DISCONNECT": {
+    "message": "disconnect"
+  },
+  "BTN_CHECK": {
+    "message": "check"
+  },
+  "CHECKING": {
+    "message": "checking"
+  },
+  "RES_ALIVE": {
+    "message": "alive"
+  },
+  "RES_ONLINE": {
+    "message": "online"
+  },
+  "RES_DEAD": {
+    "message": "dead"
+  },
+  "RES_TIMEOUT": {
+    "message": "timeout"
+  },
+  "TAB_PROXIES": {
+    "message": "proxies"
+  },
+  "TAB_RULES": {
+    "message": "rules"
+  },
+  "TAB_DOMAINS": {
+    "message": "domains"
+  },
+  "TAB_SETTINGS": {
+    "message": "settings"
+  },
+  "PROXIES_CHECK_ALL": {
+    "message": "check all"
+  },
+  "PROXIES_IMPORT": {
+    "message": "import"
+  },
+  "PROXIES_EMPTY": {
+    "message": "no proxies — import a list"
+  },
+  "BTN_SAVE": {
+    "message": "save"
+  },
+  "SAVED": {
+    "message": "saved"
+  },
+  "MODE_BLACK": {
+    "message": "black"
+  },
+  "MODE_BLACK_HINT": {
+    "message": "listed go direct, rest via proxy"
+  },
+  "MODE_WHITE": {
+    "message": "white"
+  },
+  "MODE_WHITE_HINT": {
+    "message": "listed via proxy, rest go direct"
+  },
+  "RULES_COUNT": {
+    "message": "$1 rules"
+  },
+  "RULES_ADD_CURRENT": {
+    "message": "add current site"
+  },
+  "EXPORT": {
+    "message": "export"
+  },
+  "EMPTY_LIST": {
+    "message": "list is empty"
+  },
+  "DOMAINS_EMPTY": {
+    "message": "browse a site to collect its domains"
+  },
+  "DOMAINS_COPY": {
+    "message": "copy"
+  },
+  "COPIED": {
+    "message": "copied"
+  },
+  "COPY_ERR": {
+    "message": "copy error"
+  },
+  "ADDED": {
+    "message": "added"
+  },
+  "NOTHING_TO_ADD": {
+    "message": "nothing to add"
+  },
+  "ALREADY_THERE": {
+    "message": "already in the list"
+  },
+  "SETTINGS_INFO": {
+    "message": "applied when the proxy is switched"
+  },
+  "OPT_RELOAD_CURRENT": {
+    "message": "Reload current tab"
+  },
+  "OPT_RELOAD_OTHER": {
+    "message": "Reload all other tabs"
+  },
+  "OPT_COOKIES": {
+    "message": "Clear cookies"
+  },
+  "OPT_CACHE": {
+    "message": "Clear cache"
+  },
+  "OPT_PROXY_LOCAL": {
+    "message": "Proxy local addresses (localhost, 192.168.x, 10.x)"
+  }
+}

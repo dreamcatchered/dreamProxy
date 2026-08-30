@@ -1,0 +1,128 @@
+{
+  "extName": {
+    "message": "dreamProxy"
+  },
+  "extDescr": {
+    "message": "Переключатель прокси с чёрным/белым списком доменов, проверкой живости и сборщиком доменов"
+  },
+  "STATUS_ON": {
+    "message": "подключено"
+  },
+  "STATUS_OFF": {
+    "message": "отключено"
+  },
+  "BTN_CONNECT": {
+    "message": "включить"
+  },
+  "BTN_DISCONNECT": {
+    "message": "выключить"
+  },
+  "BTN_CHECK": {
+    "message": "проверить"
+  },
+  "CHECKING": {
+    "message": "проверка"
+  },
+  "RES_ALIVE": {
+    "message": "живых"
+  },
+  "RES_ONLINE": {
+    "message": "онлайн"
+  },
+  "RES_DEAD": {
+    "message": "мёртв"
+  },
+  "RES_TIMEOUT": {
+    "message": "таймаут"
+  },
+  "TAB_PROXIES": {
+    "message": "прокси"
+  },
+  "TAB_RULES": {
+    "message": "правила"
+  },
+  "TAB_DOMAINS": {
+    "message": "домены"
+  },
+  "TAB_SETTINGS": {
+    "message": "настройки"
+  },
+  "PROXIES_CHECK_ALL": {
+    "message": "проверить все"
+  },
+  "PROXIES_IMPORT": {
+    "message": "импорт"
+  },
+  "PROXIES_EMPTY": {
+    "message": "нет прокси — импортируйте список"
+  },
+  "BTN_SAVE": {
+    "message": "сохранить"
+  },
+  "SAVED": {
+    "message": "сохранено"
+  },
+  "MODE_BLACK": {
+    "message": "чёрный"
+  },
+  "MODE_BLACK_HINT": {
+    "message": "список — напрямую, остальное через прокси"
+  },
+  "MODE_WHITE": {
+    "message": "белый"
+  },
+  "MODE_WHITE_HINT": {
+    "message": "список — через прокси, остальное напрямую"
+  },
+  "RULES_COUNT": {
+    "message": "правил: $1"
+  },
+  "RULES_ADD_CURRENT": {
+    "message": "добавить текущий сайт"
+  },
+  "EXPORT": {
+    "message": "экспорт"
+  },
+  "EMPTY_LIST": {
+    "message": "список пуст"
+  },
+  "DOMAINS_EMPTY": {
+    "message": "зайдите на сайт, чтобы собрать его домены"
+  },
+  "DOMAINS_COPY": {
+    "message": "копировать"
+  },
+  "COPIED": {
+    "message": "скопировано"
+  },
+  "COPY_ERR": {
+    "message": "ошибка копирования"
+  },
+  "ADDED": {
+    "message": "добавлено"
+  },
+  "NOTHING_TO_ADD": {
+    "message": "нечего добавлять"
+  },
+  "ALREADY_THERE": {
+    "message": "уже в списке"
+  },
+  "SETTINGS_INFO": {
+    "message": "Применяются при переключении прокси"
+  },
+  "OPT_RELOAD_CURRENT": {
+    "message": "Перезагрузить текущую вкладку"
+  },
+  "OPT_RELOAD_OTHER": {
+    "message": "Перезагрузить остальные вкладки"
+  },
+  "OPT_COOKIES": {
+    "message": "Очистить куки"
+  },
+  "OPT_CACHE": {
+    "message": "Очистить кеш"
+  },
+  "OPT_PROXY_LOCAL": {
+    "message": "Проксировать локальные адреса (localhost, 192.168.x, 10.x)"
+  }
+}
