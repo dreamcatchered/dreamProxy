@@ -250,6 +250,42 @@ body {
     color: var(--color-paper);
 }
 
+.prof .x {
+    margin-left: 8px;
+    opacity: .55;
+    transition: opacity .15s ease;
+}
+
+.prof:hover .x {
+    opacity: 1;
+}
+
+/* armed delete: first click lit it up, second confirms */
+.prof.confirm {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: inset 0 0 0 1px var(--color-ink) !important;
+}
+
+.chip-input {
+    font-family: var(--font);
+    font-size: 10px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding: 6px 11px;
+    border: none;
+    border-right: 1px solid var(--color-field);
+    background: var(--color-field);
+    width: 130px;
+    outline: none;
+    color: var(--color-ink);
+    align-self: stretch;
+}
+
+.chip-input::placeholder {
+    color: var(--color-graphite);
+}
+
 .prof-add {
     border-right: none;
     margin-left: auto;
@@ -542,27 +578,6 @@ textarea:focus {
 
 .panel-bar.mt {
     margin-top: 16px;
-}
-
-.profile-edit {
-    display: flex;
-    gap: 8px;
-}
-
-.ptext {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font);
-    font-size: 13px;
-    padding: 6px 8px;
-    border: 1px solid var(--color-ink);
-    background: var(--color-paper);
-    color: var(--color-ink);
-}
-
-.ptext:focus {
-    outline: none;
-    background: var(--color-field);
 }
 
 /* ---- checkbox ------------------------------------------------------------ */

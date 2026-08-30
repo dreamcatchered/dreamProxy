@@ -70,21 +70,49 @@ async function patchProfile(patch) {
 }
 
 
-/* ---------------- profiles ---------------- */
+/* ---------------- profiles (all inline, no dialogs) ---------------- */
+
+let pendingDel = null; // {id, timer} — two-click delete confirmation
+
 
 function renderProfiles() {
     const bar = $('#profiles');
     bar.textContent = '';
 
     for (const [id, p] of Object.entries(state.profiles)) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'prof' + (id === state.activeProfile ? ' active' : '');
-        b.textContent = p.name || id;
-        b.title = p.name;
-        b.addEventListener('click', () => switchProfile(id));
-        b.addEventListener('dblclick', () => renamePrompt(id));
-        bar.append(b);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'prof' + (id === state.activeProfile ? ' active' : '');
+        chip.dataset.id = id;
+
+        if (pendingDel && pendingDel.id === id) {
+            chip.classList.add('confirm');
+            chip.textContent = `× ${msg('CONFIRM_DEL')}`;
+        } else {
+            const name = document.createElement('span');
+            name.textContent = p.name || id;
+            chip.append(name);
+
+            if (id === state.activeProfile) {
+                const x = document.createElement('span');
+                x.className = 'x';
+                x.textContent = '×';
+                x.title = msg('PROFILE_DELETE');
+                chip.append(x);
+            }
+        }
+
+        chip.addEventListener('click', e => {
+            if (chip.querySelector('input')) return; // rename in progress
+            if (e.target.classList.contains('x') || chip.classList.contains('confirm')) {
+                requestDelete(id);
+            } else {
+                switchProfile(id);
+            }
+        });
+        chip.addEventListener('dblclick', () => renameInline(id, chip));
+
+        bar.append(chip);
     }
 
     const add = document.createElement('button');
@@ -92,7 +120,7 @@ function renderProfiles() {
     add.className = 'prof prof-add';
     add.textContent = '+';
     add.title = msg('PROFILE_NEW');
-    add.addEventListener('click', createProfile);
+    add.addEventListener('click', createInline);
     bar.append(add);
 }
 
@@ -103,26 +131,116 @@ async function loadProfiles() {
         ? st.active_profile
         : Object.keys(state.profiles)[0] || '';
     renderProfiles();
-    renderProfileEdit();
 }
 
-async function createProfile() {
-    const name = (window.prompt(msg('PROFILE_NAME_PROMPT'), '') || '').trim();
-    if (name === '') return; // cancelled or empty -> skip
-    const res = await send({action: 'profile_create', name});
+// "+" -> inline name field right in the bar; Enter creates, Esc/blur cancels
+function createInline() {
+    renderProfiles();
+    const bar = $('#profiles');
+    if (bar.querySelector('.chip-input')) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'chip-input';
+    input.maxLength = 40;
+    input.placeholder = msg('PROFILE_NAME_PROMPT');
+    bar.insertBefore(input, bar.lastElementChild);
+    input.focus();
+
+    let done = false;
+    const cancel = () => {
+        if (done) return;
+        done = true;
+        input.remove();
+    };
+
+    input.addEventListener('keydown', async e => {
+        if (e.key === 'Escape') return cancel();
+        if (e.key !== 'Enter') return;
+        const name = input.value.trim();
+        if (!name) return cancel();
+        done = true;
+        input.disabled = true;
+        const res = await send({action: 'profile_create', name});
+        if (!res || res.status !== 'ok') {
+            toast(msg('ERR'));
+            renderProfiles();
+            return;
+        }
+        await loadProfiles();          // SW made the new profile active
+        loadProfileData();
+        await refreshCurrent();
+        toast(msg('CREATED'));
+    });
+    input.addEventListener('blur', cancel);
+}
+
+// dblclick -> rename in place; Enter saves, Esc/blur cancels
+function renameInline(id, chip) {
+    const p = state.profiles[id];
+    if (!p || chip.querySelector('input')) return;
+
+    chip.textContent = '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'chip-input';
+    input.maxLength = 40;
+    input.value = p.name || '';
+    chip.append(input);
+    input.focus();
+    input.select();
+
+    let done = false;
+    const finish = async () => {
+        if (done) return;
+        done = true;
+        const name = input.value.trim();
+        if (name && name !== p.name) {
+            await send({action: 'profile_rename', id, name});
+            await loadProfiles();
+            return;
+        }
+        renderProfiles();
+    };
+
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            done = true;
+            renderProfiles();
+        }
+        if (e.key === 'Enter') finish();
+    });
+    input.addEventListener('blur', finish);
+}
+
+// first click on × arms it for 2.5s, second click deletes
+function requestDelete(id) {
+    if (pendingDel && pendingDel.id === id) {
+        clearTimeout(pendingDel.timer);
+        pendingDel = null;
+        doDelete(id);
+        return;
+    }
+    if (pendingDel) clearTimeout(pendingDel.timer);
+    pendingDel = {id, timer: setTimeout(() => {
+        pendingDel = null;
+        renderProfiles();
+    }, 2500)};
+    renderProfiles();
+}
+
+async function doDelete(id) {
+    if (Object.keys(state.profiles).length <= 1) {
+        renderProfiles();
+        return toast(msg('PROFILE_LAST'));
+    }
+    const res = await send({action: 'profile_delete', id});
     if (!res || res.status !== 'ok') return toast(msg('ERR'));
-    await loadProfiles();          // SW made the new profile active
-    await loadProfileData();
-    await refreshCurrent();
-    toast(msg('CREATED'));
-}
-
-async function renamePrompt(id) {
-    const cur = state.profiles[id]?.name || '';
-    const name = (window.prompt(msg('PROFILE_NAME_PROMPT'), cur) || '').trim();
-    if (!name || name === cur) return;
-    await send({action: 'profile_rename', id, name});
+    state.activeProfile = res.active;
     await loadProfiles();
+    loadProfileData();
+    await refreshCurrent();
+    toast(msg('DELETED'));
 }
 
 async function switchProfile(id) {
@@ -131,33 +249,9 @@ async function switchProfile(id) {
     const res = await send({action: 'profile_switch', id});
     if (!res || res.status !== 'ok') return toast(msg('ERR'));
     await loadProfiles();
-    await loadProfileData();
+    loadProfileData();
     await refreshCurrent();
     toast(prof().name);
-}
-
-async function deleteProfile() {
-    if (Object.keys(state.profiles).length <= 1) return toast(msg('PROFILE_LAST'));
-    if (!window.confirm(`${msg('PROFILE_DELETE')} "${prof().name}"?`)) return;
-    const res = await send({action: 'profile_delete', id: state.activeProfile});
-    if (!res || res.status !== 'ok') return toast(msg('ERR'));
-    state.activeProfile = res.active;
-    await loadProfiles();
-    await loadProfileData();
-    await refreshCurrent();
-    toast(msg('DELETED'));
-}
-
-function renderProfileEdit() {
-    $('#profile-name').value = prof().name || '';
-}
-
-async function renameProfileFromInput() {
-    const name = $('#profile-name').value.trim();
-    if (!name) return;
-    await send({action: 'profile_rename', id: state.activeProfile, name});
-    await loadProfiles();
-    toast(msg('SAVED'));
 }
 
 
@@ -442,7 +536,6 @@ function loadProfileData() {
     loadList();
     renderRules();
     renderSettings();
-    renderProfileEdit();
 }
 
 
@@ -542,9 +635,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             () => toast(msg('COPY_ERR')),
         );
     });
-
-    $('#btn-rename-profile').addEventListener('click', renameProfileFromInput);
-    $('#btn-delete-profile').addEventListener('click', deleteProfile);
 
     bindSettings();
 

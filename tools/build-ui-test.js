@@ -126,6 +126,6 @@ fs.writeFileSync(
     path.join(__dirname, 'ui-test.html'),
     html
         .replace('href="assets/css/popup.css"', 'href="../assets/css/popup.css"')
-        .replace('<script src="assets/js/popup.js"></script>', () => mock + '\n<script src="../assets/js/popup.js"></script>'),
+        .replace('<script src="assets/js/popup.js"></script>', () => mock + `\n<script src="../assets/js/popup.js?v=${Date.now()}"></script>`),
 );
 console.log('tools/ui-test.html written');
