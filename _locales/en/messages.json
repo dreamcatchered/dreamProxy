@@ -124,5 +124,29 @@
   },
   "OPT_PROXY_LOCAL": {
     "message": "Proxy local addresses (localhost, 192.168.x, 10.x)"
+  },
+  "PROFILE": {
+    "message": "profile"
+  },
+  "PROFILE_NEW": {
+    "message": "new profile"
+  },
+  "PROFILE_NAME_PROMPT": {
+    "message": "profile name"
+  },
+  "PROFILE_DELETE": {
+    "message": "delete profile"
+  },
+  "PROFILE_LAST": {
+    "message": "the last profile cannot be deleted"
+  },
+  "CREATED": {
+    "message": "created"
+  },
+  "DELETED": {
+    "message": "deleted"
+  },
+  "ERR": {
+    "message": "error"
   }
 }

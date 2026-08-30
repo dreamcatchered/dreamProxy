@@ -124,5 +124,29 @@
   },
   "OPT_PROXY_LOCAL": {
     "message": "Проксировать локальные адреса (localhost, 192.168.x, 10.x)"
+  },
+  "PROFILE": {
+    "message": "профиль"
+  },
+  "PROFILE_NEW": {
+    "message": "новый профиль"
+  },
+  "PROFILE_NAME_PROMPT": {
+    "message": "имя профиля"
+  },
+  "PROFILE_DELETE": {
+    "message": "удалить профиль"
+  },
+  "PROFILE_LAST": {
+    "message": "последний профиль нельзя удалить"
+  },
+  "CREATED": {
+    "message": "создан"
+  },
+  "DELETED": {
+    "message": "удалён"
+  },
+  "ERR": {
+    "message": "ошибка"
   }
 }

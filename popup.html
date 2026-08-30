@@ -29,6 +29,8 @@
     </div>
 </section>
 
+<nav class="profiles" id="profiles"></nav>
+
 <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="proxies">__MSG_TAB_PROXIES__</button>
     <button class="tab" data-tab="rules">__MSG_TAB_RULES__</button>
@@ -88,7 +90,18 @@
     </section>
 
     <section class="panel" id="panel-settings">
-        <p class="cap">__MSG_SETTINGS_INFO__</p>
+        <div class="panel-bar">
+            <span class="cap">__MSG_PROFILE__</span>
+        </div>
+        <div class="profile-edit">
+            <input type="text" id="profile-name" class="ptext" maxlength="40" spellcheck="false">
+            <button class="btn" id="btn-rename-profile">↗</button>
+            <button class="btn" id="btn-delete-profile">×</button>
+        </div>
+
+        <div class="panel-bar mt">
+            <span class="cap">__MSG_SETTINGS_INFO__</span>
+        </div>
 
         <label class="check">
             <input type="checkbox" id="reload_current_tab">

@@ -2,11 +2,15 @@
 
 const $ = s => document.querySelector(s);
 
+const OPTION_KEYS = ['reload_current_tab', 'reload_other_tabs', 'remove_cookies', 'remove_cache', 'proxy_local'];
+
 const state = {
+    profiles: {},        // id -> profile object
+    activeProfile: '',
     list: [],
     current: null,
     mode: 'black',
-    checks: {},      // "ip:port" -> {alive, ms, code}
+    checks: {},          // "ip:port" -> {alive, ms, code}
     checking: false,
     currentHost: '',
     domains: [],
@@ -50,6 +54,110 @@ function readJSON(str, fallback) {
     } catch {
         return fallback;
     }
+}
+
+function prof() {
+    return state.profiles[state.activeProfile] || {};
+}
+
+// read-modify-write the active profile
+async function patchProfile(patch) {
+    const {profiles} = await chrome.storage.local.get('profiles');
+    if (!profiles || !profiles[state.activeProfile]) return;
+    profiles[state.activeProfile] = {...profiles[state.activeProfile], ...patch};
+    await chrome.storage.local.set({profiles});
+    state.profiles = profiles;
+}
+
+
+/* ---------------- profiles ---------------- */
+
+function renderProfiles() {
+    const bar = $('#profiles');
+    bar.textContent = '';
+
+    for (const [id, p] of Object.entries(state.profiles)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prof' + (id === state.activeProfile ? ' active' : '');
+        b.textContent = p.name || id;
+        b.title = p.name;
+        b.addEventListener('click', () => switchProfile(id));
+        b.addEventListener('dblclick', () => renamePrompt(id));
+        bar.append(b);
+    }
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'prof prof-add';
+    add.textContent = '+';
+    add.title = msg('PROFILE_NEW');
+    add.addEventListener('click', createProfile);
+    bar.append(add);
+}
+
+async function loadProfiles() {
+    const st = await chrome.storage.local.get(['profiles', 'active_profile']);
+    state.profiles = st.profiles || {};
+    state.activeProfile = st.active_profile && state.profiles[st.active_profile]
+        ? st.active_profile
+        : Object.keys(state.profiles)[0] || '';
+    renderProfiles();
+    renderProfileEdit();
+}
+
+async function createProfile() {
+    const name = (window.prompt(msg('PROFILE_NAME_PROMPT'), '') || '').trim();
+    if (name === '') return; // cancelled or empty -> skip
+    const res = await send({action: 'profile_create', name});
+    if (!res || res.status !== 'ok') return toast(msg('ERR'));
+    await loadProfiles();          // SW made the new profile active
+    await loadProfileData();
+    await refreshCurrent();
+    toast(msg('CREATED'));
+}
+
+async function renamePrompt(id) {
+    const cur = state.profiles[id]?.name || '';
+    const name = (window.prompt(msg('PROFILE_NAME_PROMPT'), cur) || '').trim();
+    if (!name || name === cur) return;
+    await send({action: 'profile_rename', id, name});
+    await loadProfiles();
+}
+
+async function switchProfile(id) {
+    if (id === state.activeProfile) return;
+    await flushRulesEdit(); // don't lose unsaved textarea edits
+    const res = await send({action: 'profile_switch', id});
+    if (!res || res.status !== 'ok') return toast(msg('ERR'));
+    await loadProfiles();
+    await loadProfileData();
+    await refreshCurrent();
+    toast(prof().name);
+}
+
+async function deleteProfile() {
+    if (Object.keys(state.profiles).length <= 1) return toast(msg('PROFILE_LAST'));
+    if (!window.confirm(`${msg('PROFILE_DELETE')} "${prof().name}"?`)) return;
+    const res = await send({action: 'profile_delete', id: state.activeProfile});
+    if (!res || res.status !== 'ok') return toast(msg('ERR'));
+    state.activeProfile = res.active;
+    await loadProfiles();
+    await loadProfileData();
+    await refreshCurrent();
+    toast(msg('DELETED'));
+}
+
+function renderProfileEdit() {
+    $('#profile-name').value = prof().name || '';
+}
+
+async function renameProfileFromInput() {
+    const name = $('#profile-name').value.trim();
+    if (!name) return;
+    await send({action: 'profile_rename', id: state.activeProfile, name});
+    await loadProfiles();
+    toast(msg('SAVED'));
 }
 
 
@@ -138,7 +246,12 @@ function updateProxyRow(p) {
 
 async function selectProxy(p) {
     await send({action: 'set_proxy', data: {ip: p.ip, port: p.port, user: p.user, pass: p.pass}});
-    await refreshCurrent();
+    state.current = {ip: p.ip, port: p.port, user: p.user, pass: p.pass};
+    renderStatus();
+    renderProxyRows();
+    // SW stored proxy_current into the profile — refresh the local copy
+    const st = await chrome.storage.local.get('profiles');
+    state.profiles = st.profiles || state.profiles;
 }
 
 async function checkAll() {
@@ -196,10 +309,9 @@ async function saveImport() {
     toast(`${res.saved} ${msg('SAVED')}`);
 }
 
-async function loadList() {
-    const {proxy_list = '[]'} = await chrome.storage.local.get('proxy_list');
-    state.list = readJSON(proxy_list, []);
-    if (!Array.isArray(state.list)) state.list = [];
+function loadList() {
+    const list = readJSON(prof().proxy_list, []);
+    state.list = Array.isArray(list) ? list : [];
     renderProxyRows();
     renderImportBox();
 }
@@ -212,19 +324,12 @@ function rulesKey() {
 }
 
 function renderRules() {
+    state.mode = prof().rules_mode === 'white' ? 'white' : 'black';
     $('#mode-switch').classList.toggle('white', state.mode === 'white');
     document.querySelectorAll('.mode-opt').forEach(b =>
         b.classList.toggle('active', b.dataset.mode === state.mode));
-    $('#rules').value = state.rulesRaw;
+    $('#rules').value = prof()[rulesKey()] || '';
     updateRulesCount();
-}
-
-async function loadRules() {
-    const {rules_mode = 'black', rules_black = '', rules_white = ''} =
-        await chrome.storage.local.get(['rules_mode', 'rules_black', 'rules_white']);
-    state.mode = rules_mode === 'white' ? 'white' : 'black';
-    state.rulesRaw = state.mode === 'white' ? rules_white : rules_black;
-    renderRules();
 }
 
 async function updateRulesCount() {
@@ -233,21 +338,24 @@ async function updateRulesCount() {
 }
 
 async function saveRules(raw) {
-    await chrome.storage.local.set({[rulesKey()]: raw});
-    state.rulesRaw = raw;
-    await updateRulesCount();
+    await patchProfile({[rulesKey()]: raw});
+    toast(msg('SAVED'));
+}
+
+// save textarea edits if the user changed them (called before profile switch)
+async function flushRulesEdit() {
+    const val = $('#rules').value.trimEnd();
+    if (val !== (prof()[rulesKey()] || '').trimEnd()) await patchProfile({[rulesKey()]: val});
 }
 
 async function appendRules(lines, targetMode) {
     const key = targetMode === 'white' ? 'rules_white' : 'rules_black';
-    const stored = await chrome.storage.local.get(key);
-    const existing = new Set(String(stored[key] || '').split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean));
+    const existing = new Set(String(prof()[key] || '').split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean));
     const fresh = lines.filter(l => l && !existing.has(l.trim().toLowerCase()));
     if (!fresh.length) return 0;
-    const next = (stored[key] ? stored[key].trimEnd() + '\n' : '') + fresh.join('\n');
-    await chrome.storage.local.set({[key]: next});
+    const next = (prof()[key] ? prof()[key].trimEnd() + '\n' : '') + fresh.join('\n');
+    await patchProfile({[key]: next});
     if (targetMode === state.mode) {
-        state.rulesRaw = next;
         $('#rules').value = next;
         await updateRulesCount();
     }
@@ -315,16 +423,26 @@ function selectedDomains() {
 
 /* ---------------- settings ---------------- */
 
-const OPTION_KEYS = ['reload_current_tab', 'reload_other_tabs', 'remove_cookies', 'remove_cache', 'proxy_local'];
+function renderSettings() {
+    OPTION_KEYS.forEach(key => { $('#' + key).checked = !!prof()[key]; });
+}
 
-async function loadSettings() {
-    const stored = await chrome.storage.local.get(OPTION_KEYS);
+function bindSettings() {
     OPTION_KEYS.forEach(key => {
-        $('#' + key).checked = !!stored[key];
         $('#' + key).addEventListener('change', function () {
-            chrome.storage.local.set({[this.id]: this.checked});
+            patchProfile({[this.id]: this.checked});
         });
     });
+}
+
+
+/* ---------------- profile data (lists / rules / settings) ---------------- */
+
+function loadProfileData() {
+    loadList();
+    renderRules();
+    renderSettings();
+    renderProfileEdit();
 }
 
 
@@ -342,18 +460,18 @@ async function addCurrentSiteToRules() {
 
 async function switchMode(mode) {
     if (mode === state.mode) return;
-    // keep unsaved edits: store them before flipping
-    const val = $('#rules').value.trimEnd();
-    if (val !== state.rulesRaw.trimEnd()) await saveRules(val);
+    await flushRulesEdit(); // keep unsaved edits: store them before flipping
     state.mode = mode;
-    await chrome.storage.local.set({rules_mode: mode});
-    await loadRules();
+    await patchProfile({rules_mode: mode});
+    renderRules();
 }
 
 async function powerToggle() {
     if (state.current) {
         await send({action: 'disable_proxy'});
-        await refreshCurrent();
+        state.current = null;
+        renderStatus();
+        renderProxyRows();
     } else if (state.list.length) {
         await selectProxy(state.list[0]);
     }
@@ -386,10 +504,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const b = e.target.closest('.mode-opt');
         if (b) switchMode(b.dataset.mode);
     });
-    $('#btn-save-rules').addEventListener('click', async () => {
-        await saveRules($('#rules').value.trimEnd());
-        toast(msg('SAVED'));
-    });
+    $('#btn-save-rules').addEventListener('click', () => saveRules($('#rules').value.trimEnd()));
     $('#rules').addEventListener('input', updateRulesCount);
     $('#btn-add-current').addEventListener('click', async e => {
         e.preventDefault();
@@ -428,8 +543,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         );
     });
 
-    await Promise.all([loadList(), loadRules(), loadDomains(), loadSettings()]);
-    await refreshCurrent();
+    $('#btn-rename-profile').addEventListener('click', renameProfileFromInput);
+    $('#btn-delete-profile').addEventListener('click', deleteProfile);
+
+    bindSettings();
+
+    await loadProfiles();
+    loadProfileData();
+    await Promise.all([loadDomains(), refreshCurrent()]);
 
     document.body.style.display = '';
 });

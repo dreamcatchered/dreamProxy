@@ -1,9 +1,11 @@
 /* dreamProxy — service worker
-   Proxy switching + domain rules (black/white) + liveness checks + domain collector */
+   Proxy switching + domain rules (black/white) + profiles + liveness checks + domain collector */
 
-const DEFAULTS = {
+// everything a profile owns; connection state (top-level proxy_current) mirrors the active one
+const PROFILE_DEFAULTS = {
+    name: 'profile 1',
     proxy_current: '',
-    proxy_list: '',
+    proxy_list: '[]',
     rules_mode: 'black',
     rules_black: '',
     rules_white: '',
@@ -13,6 +15,8 @@ const DEFAULTS = {
     remove_cache: false,
     proxy_local: false,
 };
+
+const RULE_KEYS = ['rules_black', 'rules_white', 'rules_mode', 'proxy_local'];
 
 const CHECK_TIMEOUT = 5000;
 const TEST_URL = 'https://www.gstatic.com/generate_204';
@@ -33,6 +37,40 @@ const readJSON = str => {
 };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const newProfileId = () => 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+
+/* ------------------------------------------------------------------ */
+/* Profiles                                                            */
+/* ------------------------------------------------------------------ */
+
+// first run / legacy flat keys -> single profile (old exclude_urls migrates to rules_black)
+async function ensureProfiles() {
+    let {profiles, active_profile} = await chrome.storage.local.get(['profiles', 'active_profile']);
+    if (profiles && active_profile && profiles[active_profile]) return;
+
+    const legacy = await chrome.storage.local.get(Object.keys(PROFILE_DEFAULTS));
+    const prof = {...PROFILE_DEFAULTS, ...legacy};
+    if (legacy.exclude_urls && !legacy.rules_black) prof.rules_black = legacy.exclude_urls;
+    if (!prof.name) prof.name = 'profile 1';
+    delete prof.exclude_urls;
+
+    await chrome.storage.local.set({profiles: {p_main: prof}, active_profile: 'p_main'});
+}
+
+async function getActiveProfile() {
+    const {profiles, active_profile} = await chrome.storage.local.get(['profiles', 'active_profile']);
+    if (profiles && profiles[active_profile]) return profiles[active_profile];
+    return {...PROFILE_DEFAULTS};
+}
+
+async function updateProfile(patch) {
+    const {profiles, active_profile} = await chrome.storage.local.get(['profiles', 'active_profile']);
+    if (!profiles || !profiles[active_profile]) return;
+    profiles[active_profile] = {...profiles[active_profile], ...patch};
+    await chrome.storage.local.set({profiles});
+}
 
 
 /* ------------------------------------------------------------------ */
@@ -158,18 +196,19 @@ ${LOCAL_CHECK}
 async function applyProxy({ip, port, user = '', pass = ''}, withSideFx = true) {
     checkSession++; // any manual change cancels pending check-restore
 
-    const {rules_mode = 'black', rules_black = '', rules_white = '', proxy_local = false} =
-        await chrome.storage.local.get(['rules_mode', 'rules_black', 'rules_white', 'proxy_local']);
-    const patterns = buildPatterns(rules_mode === 'white' ? rules_white : rules_black);
+    const prof = await getActiveProfile();
+    const patterns = buildPatterns(prof.rules_mode === 'white' ? prof.rules_white : prof.rules_black);
 
     await chrome.proxy.settings.set({
-        value: buildConfig(ip, Number(port), rules_mode, patterns, !!proxy_local),
+        value: buildConfig(ip, Number(port), prof.rules_mode, patterns, !!prof.proxy_local),
         scope: 'regular',
     });
 
     proxyEnabled = true;
     proxyAuth = user && pass ? {user, pass} : null;
-    await chrome.storage.local.set({proxy_current: JSON.stringify({ip, port, user, pass})});
+    const cur = JSON.stringify({ip, port, user, pass});
+    await chrome.storage.local.set({proxy_current: cur});
+    await updateProfile({proxy_current: cur}); // remember per profile
     updateBadge();
 
     if (withSideFx) runSideEffects();
@@ -183,6 +222,7 @@ async function disableProxy() {
     proxyEnabled = false;
     proxyAuth = null;
     await chrome.storage.local.set({proxy_current: ''});
+    await updateProfile({proxy_current: ''});
     updateBadge();
     runSideEffects();
 }
@@ -199,25 +239,20 @@ function updateBadge() {
 /* ------------------------------------------------------------------ */
 
 async function runSideEffects() {
-    const {
-        reload_current_tab,
-        reload_other_tabs,
-        remove_cookies,
-        remove_cache,
-    } = await chrome.storage.local.get(['reload_current_tab', 'reload_other_tabs', 'remove_cookies', 'remove_cache']);
+    const prof = await getActiveProfile();
 
-    if (reload_current_tab || reload_other_tabs) {
+    if (prof.reload_current_tab || prof.reload_other_tabs) {
         const wins = await chrome.windows.getAll({populate: true});
         for (const w of wins) {
             for (const t of w.tabs) {
-                if (reload_current_tab && t.active) chrome.tabs.reload(t.id, {bypassCache: true});
-                if (reload_other_tabs && !t.active) chrome.tabs.reload(t.id, {bypassCache: true});
+                if (prof.reload_current_tab && t.active) chrome.tabs.reload(t.id, {bypassCache: true});
+                if (prof.reload_other_tabs && !t.active) chrome.tabs.reload(t.id, {bypassCache: true});
             }
         }
     }
 
-    if (remove_cookies) await chrome.browsingData.removeCookies({});
-    if (remove_cache) await chrome.browsingData.removeCache({});
+    if (prof.remove_cookies) await chrome.browsingData.removeCookies({});
+    if (prof.remove_cache) await chrome.browsingData.removeCache({});
 }
 
 
@@ -421,9 +456,7 @@ async function restoreProxy() {
     if (_restored) return;
     _restored = true;
 
-    // migrate old exclude_urls -> rules_black
-    const {exclude_urls, rules_black} = await chrome.storage.local.get(['exclude_urls', 'rules_black']);
-    if (exclude_urls && !rules_black) await chrome.storage.local.set({rules_black: exclude_urls});
+    await ensureProfiles();
 
     const {proxy_current = ''} = await chrome.storage.local.get('proxy_current');
     const p = readJSON(proxy_current);
@@ -448,9 +481,14 @@ async function reapplyRulesIfEnabled() {
     if (p && p.ip && p.port) await applyProxy(p, false);
 }
 
-chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes.rules_black || changes.rules_white || changes.rules_mode || changes.proxy_local) reapplyRulesIfEnabled();
+chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== 'local' || !changes.profiles) return;
+
+    // only the active profile's rule config forces a re-apply (proxy_current writes must not loop)
+    const {active_profile} = await chrome.storage.local.get('active_profile');
+    const oldProf = (changes.profiles.oldValue || {})[active_profile] || {};
+    const newProf = (changes.profiles.newValue || {})[active_profile] || {};
+    if (RULE_KEYS.some(k => oldProf[k] !== newProf[k])) reapplyRulesIfEnabled();
 });
 
 
@@ -468,18 +506,81 @@ chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
 
         case 'save_proxylist': {
             const list = parseProxyList(req.data);
-            chrome.storage.local.set({proxy_list: JSON.stringify(list)})
+            updateProfile({proxy_list: JSON.stringify(list)})
                 .then(() => sendResponse({status: 'ok', saved: list.length}));
-            return true;
-        }
-
-        case 'set_option': {
-            chrome.storage.local.set({[req.key]: req.val}).then(() => sendResponse({status: 'ok'}));
             return true;
         }
 
         case 'count_rules': {
             sendResponse({count: countRules(req.data)});
+            return true;
+        }
+
+        case 'profile_create': {
+            (async () => {
+                const {profiles = {}} = await chrome.storage.local.get('profiles');
+                const id = newProfileId();
+                profiles[id] = {
+                    ...PROFILE_DEFAULTS,
+                    name: (req.name || '').trim() || `profile ${Object.keys(profiles).length + 1}`,
+                };
+                await chrome.storage.local.set({profiles, active_profile: id});
+                if (proxyEnabled) await disableProxy(); // fresh profile: no proxy saved yet
+                sendResponse({status: 'ok', id});
+            })();
+            return true;
+        }
+
+        case 'profile_rename': {
+            (async () => {
+                const {profiles = {}} = await chrome.storage.local.get('profiles');
+                if (!profiles[req.id] || !(req.name || '').trim()) return sendResponse({status: 'err'});
+                profiles[req.id].name = req.name.trim().slice(0, 40);
+                await chrome.storage.local.set({profiles});
+                sendResponse({status: 'ok'});
+            })();
+            return true;
+        }
+
+        case 'profile_delete': {
+            (async () => {
+                const {profiles = {}, active_profile} = await chrome.storage.local.get(['profiles', 'active_profile']);
+                if (!profiles[req.id] || Object.keys(profiles).length <= 1) return sendResponse({status: 'err'});
+                delete profiles[req.id];
+
+                const patch = {profiles};
+                if (active_profile === req.id) {
+                    patch.active_profile = Object.keys(profiles)[0];
+                    if (proxyEnabled) {
+                        const p = readJSON(profiles[patch.active_profile].proxy_current);
+                        if (p && p.ip && p.port) {
+                            await applyProxy(p, true);
+                        } else {
+                            await disableProxy();
+                        }
+                    }
+                }
+                await chrome.storage.local.set(patch);
+                sendResponse({status: 'ok', active: patch.active_profile || active_profile});
+            })();
+            return true;
+        }
+
+        case 'profile_switch': {
+            (async () => {
+                const {profiles = {}} = await chrome.storage.local.get('profiles');
+                if (!profiles[req.id]) return sendResponse({status: 'err'});
+                await chrome.storage.local.set({active_profile: req.id});
+                if (proxyEnabled) {
+                    const p = readJSON(profiles[req.id].proxy_current);
+                    if (p && p.ip && p.port) {
+                        await applyProxy(p, true); // live-switch to the new profile's proxy + rules
+                    } else {
+                        await disableProxy();
+                    }
+                }
+                sendResponse({status: 'ok'});
+            })();
             return true;
         }
 
