@@ -9,11 +9,15 @@ const state = {
     activeProfile: '',
     list: [],
     current: null,
-    mode: 'black',
+    mode: 'all',
+    view: 'simple',
+    connecting: false,
     checks: {},          // "ip:port" -> {alive, ms, code}
     checking: false,
+    geocoding: false,
     currentHost: '',
     domains: [],
+    importDirty: false,  // textarea has edits that must not be overwritten
 };
 
 
@@ -46,6 +50,24 @@ function showTab(name) {
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${name}`));
 }
 
+
+/* ---------------- view: simple / full ---------------- */
+
+async function setView(view) {
+    state.view = view;
+    await chrome.storage.local.set({ui_view: view});
+    renderView();
+}
+
+function renderView() {
+    const simple = state.view === 'simple';
+    $('#view-simple').hidden = !simple;
+    $('#view-full').hidden = simple;
+    $('#view-switch').dataset.active = state.view;
+    document.querySelectorAll('#view-switch .view-opt').forEach(b =>
+        b.classList.toggle('active', b.dataset.view === state.view));
+}
+
 const pkey = p => `${p.ip}:${p.port}`;
 
 function readJSON(str, fallback) {
@@ -60,6 +82,13 @@ function prof() {
     return state.profiles[state.activeProfile] || {};
 }
 
+// pull the profiles back after the service worker wrote to them, so the UI never
+// renders a stale list/rules copy it happened to load when the popup opened
+async function syncProfiles() {
+    const {profiles} = await chrome.storage.local.get('profiles');
+    if (profiles) state.profiles = profiles;
+}
+
 // read-modify-write the active profile
 async function patchProfile(patch) {
     const {profiles} = await chrome.storage.local.get('profiles');
@@ -67,6 +96,28 @@ async function patchProfile(patch) {
     profiles[state.activeProfile] = {...profiles[state.activeProfile], ...patch};
     await chrome.storage.local.set({profiles});
     state.profiles = profiles;
+}
+
+
+/* ---------------- country names ---------------- */
+
+let _displayNames = null;
+
+// localized country name straight from ICU — no lookup table, no network
+function countryName(cc) {
+    if (!_displayNames) {
+        try {
+            _displayNames = new Intl.DisplayNames([chrome.i18n.getUILanguage() || 'en'], {type: 'region'});
+        } catch {
+            _displayNames = false;
+        }
+    }
+    if (!_displayNames) return cc;
+    try {
+        return _displayNames.of(cc.toUpperCase()) || cc;
+    } catch {
+        return cc;
+    }
 }
 
 
@@ -257,17 +308,69 @@ async function switchProfile(id) {
 
 /* ---------------- status ---------------- */
 
-function renderStatus(checkText) {
+// locate a proxy entry (with its country) in the list by identity, not by index
+function matches(p, q) {
+    return !!q && p.ip === q.ip && String(p.port) === String(q.port)
+        && (p.user || '') === (q.user || '') && (p.pass || '') === (q.pass || '');
+}
+
+function setCheckRes(text) {
+    $('#check-res').textContent = text;
+    $('#s-res').textContent = text;
+}
+
+function paintModeSwitches() {
+    ['#s-mode', '#mode-switch'].forEach(sel => {
+        const box = $(sel);
+        box.dataset.mode = state.mode;
+        box.querySelectorAll('.mode-opt').forEach(b =>
+            b.classList.toggle('active', b.dataset.mode === state.mode));
+    });
+}
+
+function renderStatus() {
     const on = !!state.current;
+    const connecting = state.connecting && !on;
+    const caption = msg(connecting ? 'CONNECTING' : on ? 'STATUS_ON' : 'STATUS_OFF');
+
     $('#st-dot').classList.toggle('on', on);
     $('.head-status').classList.toggle('on', on);
-    $('#st-caption').textContent = msg(on ? 'STATUS_ON' : 'STATUS_OFF');
+    $('#st-caption').textContent = caption;
     const display = $('#st-display');
     display.textContent = on ? `${state.current.ip}:${state.current.port}` : 'off';
     display.classList.toggle('off', !on);
-    $('#btn-power').textContent = msg(on ? 'BTN_DISCONNECT' : 'BTN_CONNECT');
+    $('#btn-power').textContent = msg(connecting ? 'CONNECTING' : on ? 'BTN_DISCONNECT' : 'BTN_CONNECT');
     $('#btn-check').disabled = !on;
-    if (checkText !== undefined) $('#check-res').textContent = checkText;
+
+    // simple view
+    $('#s-dot').classList.toggle('on', on);
+    $('#s-cap').textContent = caption;
+    const power = $('#btn-power-s');
+    power.classList.toggle('on', on);
+    power.classList.toggle('connecting', connecting);
+
+    const name = $('#loc-name');
+    const ip = $('#loc-ip');
+    if (on) {
+        const entry = state.list.find(p => matches(p, state.current));
+        if (entry && entry.cc) {
+            name.textContent = countryName(entry.cc);
+            name.classList.remove('muted');
+            ip.textContent = `${state.current.ip}:${state.current.port}`;
+        } else {
+            name.textContent = `${state.current.ip}:${state.current.port}`;
+            name.classList.add('muted');
+            ip.textContent = '';
+        }
+    } else {
+        name.textContent = caption;
+        name.classList.add('muted');
+        ip.textContent = '';
+    }
+
+    const idle = !state.list.length;
+    $('#loc-prev').disabled = idle;
+    $('#loc-next').disabled = idle;
 }
 
 async function refreshCurrent() {
@@ -281,6 +384,20 @@ async function refreshCurrent() {
 
 /* ---------------- proxies ---------------- */
 
+const metaSep = () => {
+    const s = document.createElement('span');
+    s.className = 'psep';
+    s.textContent = '·';
+    return s;
+};
+
+const noteNode = text => {
+    const n = document.createElement('span');
+    n.className = 'pnote';
+    n.textContent = text;
+    return n;
+};
+
 function renderProxyRows() {
     const box = $('#plist');
     box.textContent = '';
@@ -293,15 +410,29 @@ function renderProxyRows() {
         return;
     }
 
-    state.list.forEach(p => {
+    let group = null;
+    state.list.forEach((p, i) => {
+        // a "# caption" line in the import text becomes a heading over its entry
+        const head = (p.commentBefore || '').trim();
+        if (head && head !== group) {
+            group = head;
+            const h = document.createElement('div');
+            h.className = 'pgroup';
+            h.textContent = head;
+            box.append(h);
+        }
+
         const cur = state.current
             && state.current.ip === p.ip && state.current.port === p.port
             && state.current.user === p.user && state.current.pass === p.pass;
 
-        const row = document.createElement('button');
-        row.type = 'button';
+        const row = document.createElement('div');
         row.className = 'prow' + (cur ? ' current' : '');
-        row.dataset.key = pkey(p);
+
+        const main = document.createElement('button');
+        main.type = 'button';
+        main.className = 'pmain';
+        main.dataset.key = pkey(p);
 
         const dot = document.createElement('span');
         dot.className = 'pdot';
@@ -312,28 +443,72 @@ function renderProxyRows() {
         addr.className = 'paddr';
         addr.textContent = `${p.ip}:${p.port}`;
 
-        const note = document.createElement('span');
-        note.className = 'pnote';
-        note.textContent = p.commentBefore || p.commentAfter || '';
+        const meta = document.createElement('span');
+        meta.className = 'pmeta';
+        const note = (p.commentAfter || '').trim();
+
+        if (p.cc) {
+            // a country plate: Windows/macOS/Linux all render regional-indicator
+            // emoji differently (or not at all), a coded flag does not
+            const flag = document.createElement('span');
+            flag.className = 'pflag';
+            flag.textContent = p.cc.toUpperCase();
+
+            const country = document.createElement('span');
+            country.className = 'pcountry';
+            country.textContent = countryName(p.cc);
+
+            meta.append(flag, country);
+            if (note) meta.append(metaSep(), noteNode(note));
+        } else if (note) {
+            meta.append(noteNode(note));
+        }
 
         const lat = document.createElement('span');
         lat.className = 'plat';
         lat.textContent = chk ? (chk.alive ? `${chk.ms} ms` : msg(chk.code === 'timeout' ? 'RES_TIMEOUT' : 'RES_DEAD')) : '';
 
-        row.append(dot, addr, note, lat);
-        row.addEventListener('click', () => selectProxy(p));
+        main.append(dot, addr, meta, lat);
+        main.title = [p.cc ? countryName(p.cc) : '', head, note].filter(Boolean).join(' · ');
+        main.addEventListener('click', () => selectProxy(p));
+
+        const move = document.createElement('span');
+        move.className = 'pmove';
+        [[-1, '↑', 'PROXY_UP'], [1, '↓', 'PROXY_DOWN']].forEach(([step, glyph, key]) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pmbtn';
+            b.textContent = glyph;
+            b.title = msg(key);
+            const to = i + step;
+            if (to < 0 || to >= state.list.length) b.disabled = true;
+            else b.addEventListener('click', () => moveProxy(i, to));
+            move.append(b);
+        });
+
+        row.append(main, move);
         box.append(row);
     });
 }
 
+// persist a manual reorder; the worker owns the stored order and hands it back
+async function moveProxy(from, to) {
+    const res = await send({action: 'move_proxy', from, to});
+    if (!res || res.status !== 'ok' || !Array.isArray(res.list)) return toast(msg('ERR'));
+    state.list = res.list;
+    renderProxyRows();
+    renderImportBox(true);
+    syncProfiles();
+}
+
 function updateProxyRow(p) {
-    const row = $(`#plist .prow[data-key="${CSS.escape(pkey(p))}"]`);
-    if (!row) return;
+    const main = $(`#plist .pmain[data-key="${CSS.escape(pkey(p))}"]`);
+    if (!main) return;
     const chk = state.checks[pkey(p)];
-    const dot = row.querySelector('.pdot');
+    const dot = main.querySelector('.pdot');
     dot.classList.toggle('alive', !!(chk && chk.alive));
     dot.classList.toggle('dead', !!(chk && !chk.alive));
-    row.querySelector('.plat').textContent = chk
+    main.querySelector('.plat').textContent = chk
         ? (chk.alive ? `${chk.ms} ms` : msg(chk.code === 'timeout' ? 'RES_TIMEOUT' : 'RES_DEAD'))
         : '';
 }
@@ -343,9 +518,7 @@ async function selectProxy(p) {
     state.current = {ip: p.ip, port: p.port, user: p.user, pass: p.pass};
     renderStatus();
     renderProxyRows();
-    // SW stored proxy_current into the profile — refresh the local copy
-    const st = await chrome.storage.local.get('profiles');
-    state.profiles = st.profiles || state.profiles;
+    await syncProfiles(); // the SW stored proxy_current into the profile
 }
 
 async function checkAll() {
@@ -385,29 +558,97 @@ async function checkCurrent() {
     renderStatus(`↗ ${label}`);
 }
 
-
 /* ---------------- import ---------------- */
 
-function renderImportBox() {
-    const text = state.list.flatMap(p => [
-        ...(p.commentBefore ? [`# ${p.commentBefore}`] : []),
-        `${p.user && p.pass ? `${p.user}:${p.pass}@` : ''}${p.ip}:${p.port}` + (p.commentAfter ? ` # ${p.commentAfter}` : ''),
-    ]).join('\n');
-    $('#import_proxy').value = text;
+// list -> text, the inverse of the service worker parser: caption above the entry,
+// country code + comment behind a '#'. The ISO code is written rather than the
+// flag emoji so it stays readable in a monospace box on every platform.
+function proxyListToText(list) {
+    return list.map(p => {
+        const head = (p.commentBefore || '').trim();
+        const tail = [(p.cc || '').toUpperCase(), (p.commentAfter || '').trim()].filter(Boolean).join(' ');
+        return [
+            ...(head ? [`# ${head}`] : []),
+            `${p.user && p.pass ? `${p.user}:${p.pass}@` : ''}${p.ip}:${p.port}`
+                + (tail ? ` # ${tail}` : ''),
+        ].join('\n');
+    }).join('\n');
+}
+
+function renderImportBox(force = false) {
+    const ta = $('#import_proxy');
+    if (state.importDirty && !force) return; // never stomp a half-typed edit
+    ta.value = proxyListToText(state.list);
+    state.importDirty = false;
+}
+
+function renderImportMeta(text, skipped) {
+    const el = $('#import-meta');
+    el.textContent = '';
+    if (skipped && skipped.length) {
+        el.className = 'imeta bad';
+        el.append(`${msg('IMPORT_SKIPPED')} `);
+        skipped.slice(0, 3).forEach((line, i) => {
+            if (i) el.append(', ');
+            const code = document.createElement('code');
+            code.textContent = line;
+            el.append(code);
+        });
+        if (skipped.length > 3) el.append(` +${skipped.length - 3}`);
+        return;
+    }
+    el.className = 'imeta';
+    el.textContent = text || msg('IMPORT_HINT');
 }
 
 async function saveImport() {
     const res = await send({action: 'save_proxylist', data: $('#import_proxy').value.trim()});
-    if (!res) return;
-    await loadList();
-    toast(`${res.saved} ${msg('SAVED')}`);
+    if (!res || res.status !== 'ok') return toast(msg('ERR'));
+
+    // render exactly what the worker parsed and stored — never a re-read that
+    // could still hold the copy loaded when the popup opened
+    state.list = Array.isArray(res.list) ? res.list : [];
+    renderProxyRows();
+    renderImportBox(true);
+    renderImportMeta(null, res.skipped);
+    syncProfiles();
+
+    const bad = res.skipped && res.skipped.length;
+    if (!res.saved) toast(msg('EMPTY_LIST'));
+    else toast(bad
+        ? `${res.saved} ${msg('SAVED')} · ${res.skipped.length} ${msg('SKIPPED_N')}`
+        : `${res.saved} ${msg('SAVED')}`);
 }
 
 function loadList() {
     const list = readJSON(prof().proxy_list, []);
     state.list = Array.isArray(list) ? list : [];
     renderProxyRows();
-    renderImportBox();
+}
+
+async function resolveGeo() {
+    if (state.geocoding || !state.list.length) return;
+    const todo = state.list.filter(p => !p.cc).length;
+    if (!todo) return toast(msg('GEO_DONE'));
+
+    state.geocoding = true;
+    const btn = $('#btn-geo');
+    $('#btn-geo-label').textContent = msg('GEO_BUSY');
+    btn.classList.add('busy');
+
+    const res = await send({action: 'geo_resolve'});
+    state.geocoding = false;
+    btn.classList.remove('busy');
+    $('#btn-geo-label').textContent = msg('PROXIES_GEO');
+
+    if (!res || res.status !== 'ok') return toast(msg('ERR'));
+
+    state.list = Array.isArray(res.list) ? res.list : state.list;
+    renderProxyRows();
+    renderImportBox(true);
+    syncProfiles();
+
+    toast(res.known ? `${res.known} ${msg('GEO_FOUND')}` : msg('GEO_FAIL'));
 }
 
 
@@ -418,10 +659,11 @@ function rulesKey() {
 }
 
 function renderRules() {
-    state.mode = prof().rules_mode === 'white' ? 'white' : 'black';
-    $('#mode-switch').classList.toggle('white', state.mode === 'white');
-    document.querySelectorAll('.mode-opt').forEach(b =>
-        b.classList.toggle('active', b.dataset.mode === state.mode));
+    const m = prof().rules_mode;
+    state.mode = m === 'white' || m === 'black' ? m : 'all';
+    paintModeSwitches();
+    $('#rules-wrap').hidden = state.mode === 'all';
+    $('#rules-all').hidden = state.mode !== 'all';
     $('#rules').value = prof()[rulesKey()] || '';
     updateRulesCount();
 }
@@ -534,6 +776,8 @@ function bindSettings() {
 
 function loadProfileData() {
     loadList();
+    renderImportBox(true); // a different profile: its own text, edits included
+    renderImportMeta();
     renderRules();
     renderSettings();
 }
@@ -559,41 +803,103 @@ async function switchMode(mode) {
     renderRules();
 }
 
+async function toggleTo(p) {
+    if (state.connecting) return;
+    state.connecting = true;
+    renderStatus(); // "connecting" while the switch is in flight
+    await selectProxy(p);
+    state.connecting = false;
+    renderStatus();
+}
+
+// location arrows: step through the list, wrapping around at both ends
+async function cycleProxy(dir) {
+    if (!state.list.length || state.connecting) return;
+    let i = state.list.findIndex(p => matches(p, state.current));
+    if (i === -1) {
+        i = state.list.findIndex(p => matches(p, readJSON(prof().proxy_last, null)));
+        if (i === -1) i = dir > 0 ? -1 : 0;
+    }
+    await toggleTo(state.list[(i + dir + state.list.length) % state.list.length]);
+}
+
 async function powerToggle() {
+    if (state.connecting) return;
     if (state.current) {
         await send({action: 'disable_proxy'});
         state.current = null;
         renderStatus();
         renderProxyRows();
-    } else if (state.list.length) {
-        await selectProxy(state.list[0]);
+        return;
     }
+    if (!state.list.length) return toast(msg('PROXIES_EMPTY'));
+
+    // come back to the proxy that was in use, not to the head of the list
+    const last = readJSON(prof().proxy_last, null);
+    const target = state.list.find(p => matches(p, last)) || state.list[0];
+    await toggleTo(target);
 }
 
 
 document.addEventListener('DOMContentLoaded', async () => {
     i18n();
 
-    $('#tabs').addEventListener('click', e => {
-        const b = e.target.closest('.tab');
-        if (b) showTab(b.dataset.tab);
+    $('#view-switch').addEventListener('click', e => {
+        const b = e.target.closest('.view-opt');
+        if (b) setView(b.dataset.view);
     });
 
     $('#btn-power').addEventListener('click', powerToggle);
+    $('#btn-power-s').addEventListener('click', powerToggle);
+    $('#loc-prev').addEventListener('click', () => cycleProxy(-1));
+    $('#loc-next').addEventListener('click', () => cycleProxy(1));
     $('#btn-check').addEventListener('click', checkCurrent);
+    $('#s-check').addEventListener('click', e => {
+        e.preventDefault();
+        checkCurrent();
+    });
+    $('#s-add').addEventListener('click', async e => {
+        e.preventDefault();
+        await setView('full');
+        showTab('proxies');
+        const box = $('#import-box');
+        if (box.hidden) {
+            box.hidden = false;
+            renderImportMeta();
+        }
+        $('#import_proxy').focus();
+    });
     $('#btn-check-all').addEventListener('click', e => {
         e.preventDefault();
         checkAll();
+    });
+    $('#btn-geo').addEventListener('click', e => {
+        e.preventDefault();
+        resolveGeo();
     });
 
     $('#btn-import-toggle').addEventListener('click', e => {
         e.preventDefault();
         const box = $('#import-box');
         box.hidden = !box.hidden;
+        if (!box.hidden) $('#import_proxy').focus();
+    });
+    $('#import_proxy').addEventListener('input', () => {
+        state.importDirty = true;
+        renderImportMeta();
     });
     $('#btn-save-list').addEventListener('click', saveImport);
 
+    $('#tabs').addEventListener('click', e => {
+        const b = e.target.closest('.tab');
+        if (b) showTab(b.dataset.tab);
+    });
+
     $('#mode-switch').addEventListener('click', e => {
+        const b = e.target.closest('.mode-opt');
+        if (b) switchMode(b.dataset.mode);
+    });
+    $('#s-mode').addEventListener('click', e => {
         const b = e.target.closest('.mode-opt');
         if (b) switchMode(b.dataset.mode);
     });
@@ -638,9 +944,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     bindSettings();
 
+    const {ui_view = 'simple'} = await chrome.storage.local.get('ui_view');
+    state.view = ui_view === 'full' ? 'full' : 'simple';
+
     await loadProfiles();
     loadProfileData();
-    await Promise.all([loadDomains(), refreshCurrent()]);
+    await Promise.all([loadDomains(), refreshCurrent(), renderView()]);
 
     document.body.style.display = '';
 });

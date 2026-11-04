@@ -1,12 +1,13 @@
 /* dreamProxy — service worker
-   Proxy switching + domain rules (black/white) + profiles + liveness checks + domain collector */
+   Proxy switching + routing modes (all / black / white) + profiles + liveness checks + domain collector */
 
 // everything a profile owns; connection state (top-level proxy_current) mirrors the active one
 const PROFILE_DEFAULTS = {
     name: 'profile 1',
     proxy_current: '',
+    proxy_last: '',     // survives a disconnect, so power-on returns to the same proxy
     proxy_list: '[]',
-    rules_mode: 'black',
+    rules_mode: 'all',  // all = plain proxy for everything · black / white = domain lists
     rules_black: '',
     rules_white: '',
     reload_current_tab: false,
@@ -168,7 +169,7 @@ const LOCAL_CHECK = `  if (!PL) {
 function buildConfig(proxyHost, proxyPort, mode, patterns, proxyLocal) {
     const proxyStr = `PROXY ${proxyHost}:${proxyPort}`;
 
-    // blacklist with no rules and no local bypass = plain proxy, no PAC overhead
+    // 'all' mode / blacklist with no rules, local addresses proxied too = plain proxy, no PAC overhead
     if (mode !== 'white' && !patterns.length && proxyLocal) {
         return {
             mode: 'fixed_servers',
@@ -197,7 +198,9 @@ async function applyProxy({ip, port, user = '', pass = ''}, withSideFx = true) {
     checkSession++; // any manual change cancels pending check-restore
 
     const prof = await getActiveProfile();
-    const patterns = buildPatterns(prof.rules_mode === 'white' ? prof.rules_white : prof.rules_black);
+    const patterns = prof.rules_mode === 'all'
+        ? []
+        : buildPatterns(prof.rules_mode === 'white' ? prof.rules_white : prof.rules_black);
 
     await chrome.proxy.settings.set({
         value: buildConfig(ip, Number(port), prof.rules_mode, patterns, !!prof.proxy_local),
@@ -208,7 +211,7 @@ async function applyProxy({ip, port, user = '', pass = ''}, withSideFx = true) {
     proxyAuth = user && pass ? {user, pass} : null;
     const cur = JSON.stringify({ip, port, user, pass});
     await chrome.storage.local.set({proxy_current: cur});
-    await updateProfile({proxy_current: cur}); // remember per profile
+    await updateProfile({proxy_current: cur, proxy_last: cur}); // remember per profile
     updateBadge();
 
     if (withSideFx) runSideEffects();
@@ -257,45 +260,235 @@ async function runSideEffects() {
 
 
 /* ------------------------------------------------------------------ */
-/* Proxy list parsing (ip:port / ip:port:user:pass / user:pass@ip:port)*/
+/* Proxy list parsing                                                  */
+/*                                                                     */
+/* Per line:  host:port · user:pass@host:port · host:port:user:pass   */
+/*            host:port user pass · scheme://host:port · # comment    */
+/* A "# caption" line above an entry captions it; blank line detaches. */
+/* A flag emoji, an uppercase ISO code or a country name inside a      */
+/* comment becomes the entry's `cc` and is stripped from the note.     */
 /* ------------------------------------------------------------------ */
 
-function parseProxyList(raw) {
-    let pendingComment = '';
+const ISO_CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+const ISO_SET = new Set(ISO_CODES);
 
-    return String(raw || '').split(/\r?\n/).reduce((out, rawLine) => {
+const FLAG_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
+const PROTO_RE = /^(?:https?|socks5?|socks4a?):\/\//i;
+const HOST_RE = /^(?:\[[0-9a-f:]{2,}\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+
+// flag emoji -> ISO code (U+1F1E6 is 'A')
+function ccOfFlag(flag) {
+    return String.fromCodePoint(
+        ...[...flag].map(c => c.codePointAt(0) - 0x1F1E5 + 64),
+    ).toUpperCase();
+}
+
+// country name -> ISO code, built once out of ICU (offline, follows the UI locale)
+let _names = null;
+
+function countryNames() {
+    if (_names) return _names;
+    _names = new Map();
+    for (const loc of [chrome.i18n?.getUILanguage?.(), 'en']) {
+        if (!loc) continue;
+        let dn;
+        try {
+            dn = new Intl.DisplayNames([loc], {type: 'region'});
+        } catch {
+            continue;
+        }
+        for (const cc of ISO_CODES) {
+            let name = '';
+            try {
+                name = dn.of(cc);
+            } catch { /* not a region name */ }
+            if (!name || _names.has(name.toLowerCase())) continue;
+            _names.set(name.toLowerCase(), cc);
+        }
+    }
+    return _names;
+}
+
+const tidy = s => s.replace(/\s{2,}/g, ' ').trim();
+
+function countryFromComment(text) {
+    const s = String(text || '').trim();
+    if (!s) return {cc: '', note: ''};
+
+    const emoji = s.match(FLAG_RE);
+    if (emoji) return {cc: ccOfFlag(emoji[0]), note: tidy(s.replace(emoji[0], ' '))};
+
+    const words = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+    // bare uppercase ISO code: "# NL", "# NL fast" — lowercase words are left alone
+    const ci = words.findIndex(w => /^[A-Z]{2}$/.test(w) && ISO_SET.has(w));
+    if (ci !== -1) return {cc: words[ci], note: tidy(words.filter((_, i) => i !== ci).join(' '))};
+
+    // country name, longest match first: "# United States"
+    const names = countryNames();
+    for (let n = Math.min(3, words.length); n >= 1; n--) {
+        for (let i = 0; i + n <= words.length; i++) {
+            const slice = words.slice(i, i + n);
+            if (slice.join('').length < 4) continue;
+            const cc = names.get(slice.join(' ').toLowerCase());
+            if (cc) return {cc, note: tidy([...words.slice(0, i), ...words.slice(i + n)].join(' '))};
+        }
+    }
+
+    return {cc: '', note: s};
+}
+
+// one entry -> {ip, port, user, pass} or null when the line is not a proxy
+function parseProxyBody(body) {
+    let s = String(body).trim().replace(PROTO_RE, '').replace(/[;,]+$/, '').trim();
+    if (!s) return null;
+
+    let user = '', pass = '';
+
+    const at = s.lastIndexOf('@');
+    if (at !== -1) {
+        const auth = s.slice(0, at);
+        s = s.slice(at + 1).trim();
+        const cut = auth.indexOf(':');
+        user = cut === -1 ? auth : auth.slice(0, cut);
+        pass = cut === -1 ? '' : auth.slice(cut + 1);
+    } else {
+        const sp = s.split(/\s+/);
+        if (sp.length === 3) {           // host:port user pass
+            [s, user, pass] = sp;
+        } else {
+            const c = s.split(':');      // host:port:user:pass
+            if (c.length === 4 && /^\d{1,5}$/.test(c[1])) [s, user, pass] = [c[0] + ':' + c[1], c[2], c[3]];
+        }
+    }
+
+    let host = s, port = '';
+    if (s.startsWith('[')) {           // bracketed IPv6
+        const end = s.indexOf(']');
+        if (end === -1) return null;
+        host = s.slice(0, end + 1);
+        port = s.slice(end + 1);
+        if (port[0] !== ':') return null;
+        port = port.slice(1);
+    } else {
+        const i = s.lastIndexOf(':');
+        if (i === -1) return null;
+        host = s.slice(0, i);
+        port = s.slice(i + 1);
+    }
+
+    const num = Number(port);
+    if (!HOST_RE.test(host) || !/^\d{1,5}$/.test(port) || num < 1 || num > 65535) return null;
+    if ((!!user) !== (!!pass)) return null;
+    if (/[\s#@:/?]/.test(user) || /[\s#@:/?]/.test(pass)) return null;
+
+    return {ip: host, port: String(num), user, pass};
+}
+
+function parseProxyList(raw) {
+    const list = [];
+    const skipped = [];
+    const seen = new Set();
+    let caption = '';
+    let dupes = 0;
+
+    for (const rawLine of String(raw || '').split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line) {
-            pendingComment = '';
-            return out;
+            caption = '';
+            continue;
         }
-        if (line.startsWith('#')) {
-            pendingComment = line.slice(1).trim();
-            return out;
-        }
-
-        const idx = line.indexOf('#');
-        const text = idx === -1 ? line : line.slice(0, idx).trim();
-        const inlineComment = idx === -1 ? '' : line.slice(idx + 1).trim();
-
-        let ip, port, user = '', pass = '';
-        if (text.includes('@')) {
-            const [auth, host] = text.split('@');
-            [user, pass] = auth.split(':');
-            [ip, port] = host.split(':');
-        } else {
-            [ip, port, user = '', pass = ''] = text.split(':');
+        if (line.startsWith('#') || line.startsWith(';')) {
+            caption = line.replace(/^[#;]+/, '').trim();
+            continue;
         }
 
-        if (!ip || !port || ((!!user) ^ (!!pass))) {
-            pendingComment = '';
-            return out;
+        const hash = line.indexOf('#');
+        const body = hash === -1 ? line : line.slice(0, hash);
+        const inline = hash === -1 ? '' : line.slice(hash + 1);
+
+        const p = parseProxyBody(body);
+        if (!p) {
+            skipped.push(line);
+            caption = '';
+            continue;
         }
 
-        out.push({ip, port, user, pass, commentBefore: pendingComment, commentAfter: inlineComment});
-        pendingComment = '';
-        return out;
-    }, []);
+        const key = `${p.ip}:${p.port}:${p.user}:${p.pass}`;
+        if (seen.has(key)) {
+            dupes++;
+            caption = '';
+            continue;
+        }
+        seen.add(key);
+
+        const head = countryFromComment(caption);
+        const tail = countryFromComment(inline);
+        list.push({...p, cc: head.cc || tail.cc, commentBefore: head.note, commentAfter: tail.note});
+        caption = '';
+    }
+
+    return {list, skipped, dupes};
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Country lookup (explicit, one click — never on import)               */
+/* ------------------------------------------------------------------ */
+
+const GEO_TIMEOUT = 6000;
+
+// hostnames and RFC1918/loopback ranges have no country to look up
+const canGeolocate = host => /^\d{1,3}(\.\d{1,3}){3}$/.test(host)
+    && !/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host);
+
+async function lookupCountry(ip) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), GEO_TIMEOUT);
+    try {
+        const res = await fetch(`https://api.country.is/${encodeURIComponent(ip)}`, {
+            signal: ctrl.signal,
+            cache: 'no-store',
+        });
+        if (!res.ok) return '';
+        const cc = String((await res.json()).country || '').toUpperCase();
+        return ISO_SET.has(cc) ? cc : '';
+    } catch {
+        return '';
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function resolveCountries() {
+    const prof = await getActiveProfile();
+    const parsed = readJSON(prof.proxy_list);
+    const list = Array.isArray(parsed) ? parsed : [];
+
+    const {geo_cache = {}} = await chrome.storage.local.get('geo_cache');
+    const queue = [...new Set(
+        list.filter(p => p && p.ip && !p.cc && !geo_cache[p.ip] && canGeolocate(p.ip)).map(p => p.ip),
+    )];
+
+    await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
+        while (queue.length) {
+            const ip = queue.shift();
+            const cc = await lookupCountry(ip);
+            if (cc) geo_cache[ip] = cc;
+        }
+    }));
+
+    const out = list.map(p => (p && p.ip && !p.cc && geo_cache[p.ip]) ? {...p, cc: geo_cache[p.ip]} : p);
+    await chrome.storage.local.set({geo_cache});
+    await updateProfile({proxy_list: JSON.stringify(out)});
+
+    return {
+        status: 'ok',
+        total: out.length,
+        list: out,
+        known: out.filter(p => p && p.cc).length,
+        looked: list.filter(p => p && p.ip && !p.cc && canGeolocate(p.ip)).length,
+    };
 }
 
 
@@ -505,9 +698,38 @@ chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
         }
 
         case 'save_proxylist': {
-            const list = parseProxyList(req.data);
-            updateProfile({proxy_list: JSON.stringify(list)})
-                .then(() => sendResponse({status: 'ok', saved: list.length}));
+            (async () => {
+                const {list, skipped, dupes} = parseProxyList(req.data);
+                // countries resolved earlier survive a hand edit that drops the flag
+                const {geo_cache = {}} = await chrome.storage.local.get('geo_cache');
+                list.forEach(p => {
+                    if (!p.cc && geo_cache[p.ip]) p.cc = geo_cache[p.ip];
+                });
+                await updateProfile({proxy_list: JSON.stringify(list)});
+                sendResponse({status: 'ok', saved: list.length, list, skipped, dupes});
+            })();
+            return true;
+        }
+
+        case 'move_proxy': {
+            (async () => {
+                const prof = await getActiveProfile();
+                const parsed = readJSON(prof.proxy_list);
+                const list = Array.isArray(parsed) ? parsed : [];
+                const {from, to} = req;
+                if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) {
+                    return sendResponse({status: 'err'});
+                }
+                const [row] = list.splice(from, 1);
+                list.splice(to, 0, row);
+                await updateProfile({proxy_list: JSON.stringify(list)});
+                sendResponse({status: 'ok', list});
+            })();
+            return true;
+        }
+
+        case 'geo_resolve': {
+            resolveCountries().then(sendResponse, () => sendResponse({status: 'err'}));
             return true;
         }
 

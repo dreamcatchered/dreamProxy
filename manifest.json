@@ -1,7 +1,7 @@
 {
   "name": "dreamProxy",
   "description": "__MSG_extDescr__",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "manifest_version": 3,
   "default_locale": "en",
   "permissions": [

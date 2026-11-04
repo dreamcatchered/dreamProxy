@@ -50,6 +50,36 @@
   "PROXIES_CHECK_ALL": {
     "message": "проверить все"
   },
+  "PROXIES_GEO": {
+    "message": "страны"
+  },
+  "GEO_BUSY": {
+    "message": "определяю"
+  },
+  "GEO_FOUND": {
+    "message": "стран определено"
+  },
+  "GEO_DONE": {
+    "message": "страны уже определены"
+  },
+  "GEO_FAIL": {
+    "message": "страну определить не удалось"
+  },
+  "IMPORT_HINT": {
+    "message": "по строке: ip:port · user:pass@ip:port · ip:port:user:pass · # комментарий. Страна — кодом (DE), флажком или названием."
+  },
+  "IMPORT_SKIPPED": {
+    "message": "не распознано:"
+  },
+  "SKIPPED_N": {
+    "message": "не распознано"
+  },
+  "PROXY_UP": {
+    "message": "выше"
+  },
+  "PROXY_DOWN": {
+    "message": "ниже"
+  },
   "PROXIES_IMPORT": {
     "message": "импорт"
   },
@@ -125,9 +155,6 @@
   "OPT_PROXY_LOCAL": {
     "message": "Проксировать локальные адреса (localhost, 192.168.x, 10.x)"
   },
-  "PROFILE": {
-    "message": "профиль"
-  },
   "PROFILE_NEW": {
     "message": "новый профиль"
   },
@@ -151,5 +178,38 @@
   },
   "CONFIRM_DEL": {
     "message": "удалить?"
+  },
+  "MODE_ALL": {
+    "message": "все"
+  },
+  "MODE_ALL_HINT": {
+    "message": "весь трафик через прокси, без правил"
+  },
+  "ROUTE_ALL": {
+    "message": "весь трафик"
+  },
+  "ROUTE_BLACK": {
+    "message": "чёрный список"
+  },
+  "ROUTE_WHITE": {
+    "message": "белый список"
+  },
+  "VIEW_SIMPLE": {
+    "message": "простой"
+  },
+  "VIEW_FULL": {
+    "message": "расширенный"
+  },
+  "CONNECTING": {
+    "message": "подключение"
+  },
+  "LOC_PREV": {
+    "message": "предыдущая локация"
+  },
+  "LOC_NEXT": {
+    "message": "следующая локация"
+  },
+  "VPN_ADD": {
+    "message": "добавить прокси"
   }
 }

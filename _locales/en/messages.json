@@ -50,6 +50,36 @@
   "PROXIES_CHECK_ALL": {
     "message": "check all"
   },
+  "PROXIES_GEO": {
+    "message": "countries"
+  },
+  "GEO_BUSY": {
+    "message": "resolving"
+  },
+  "GEO_FOUND": {
+    "message": "countries resolved"
+  },
+  "GEO_DONE": {
+    "message": "countries already known"
+  },
+  "GEO_FAIL": {
+    "message": "could not resolve countries"
+  },
+  "IMPORT_HINT": {
+    "message": "per line: ip:port · user:pass@ip:port · ip:port:user:pass · # comment. Country: a code (DE), a flag or a name."
+  },
+  "IMPORT_SKIPPED": {
+    "message": "not recognized:"
+  },
+  "SKIPPED_N": {
+    "message": "skipped"
+  },
+  "PROXY_UP": {
+    "message": "move up"
+  },
+  "PROXY_DOWN": {
+    "message": "move down"
+  },
   "PROXIES_IMPORT": {
     "message": "import"
   },
@@ -61,6 +91,12 @@
   },
   "SAVED": {
     "message": "saved"
+  },
+  "MODE_ALL": {
+    "message": "all"
+  },
+  "MODE_ALL_HINT": {
+    "message": "everything via proxy, no rules"
   },
   "MODE_BLACK": {
     "message": "black"
@@ -125,9 +161,6 @@
   "OPT_PROXY_LOCAL": {
     "message": "Proxy local addresses (localhost, 192.168.x, 10.x)"
   },
-  "PROFILE": {
-    "message": "profile"
-  },
   "PROFILE_NEW": {
     "message": "new profile"
   },
@@ -151,5 +184,32 @@
   },
   "CONFIRM_DEL": {
     "message": "delete?"
+  },
+  "ROUTE_ALL": {
+    "message": "all traffic"
+  },
+  "ROUTE_BLACK": {
+    "message": "black list"
+  },
+  "ROUTE_WHITE": {
+    "message": "white list"
+  },
+  "VIEW_SIMPLE": {
+    "message": "simple"
+  },
+  "VIEW_FULL": {
+    "message": "advanced"
+  },
+  "CONNECTING": {
+    "message": "connecting"
+  },
+  "LOC_PREV": {
+    "message": "previous location"
+  },
+  "LOC_NEXT": {
+    "message": "next location"
+  },
+  "VPN_ADD": {
+    "message": "add a proxy"
   }
 }
