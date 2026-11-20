@@ -116,6 +116,9 @@
   "RULES_ADD_CURRENT": {
     "message": "add current site"
   },
+  "RULES_HINT": {
+    "message": "The domain list for the black/white modes: listed domains go direct or through the proxy, the rest the other way. \"Add current site\" adds the site and the domains it called to this list."
+  },
   "EXPORT": {
     "message": "export"
   },
@@ -124,6 +127,12 @@
   },
   "DOMAINS_EMPTY": {
     "message": "browse a site to collect its domains"
+  },
+  "DOMAINS_HINT": {
+    "message": "First row is the site itself; the rest are the domains it called."
+  },
+  "DOMAINS_ADD": {
+    "message": "Add to rules"
   },
   "DOMAINS_COPY": {
     "message": "copy"
@@ -148,9 +157,6 @@
   },
   "ADDED": {
     "message": "added"
-  },
-  "NOTHING_TO_ADD": {
-    "message": "nothing to add"
   },
   "ALREADY_THERE": {
     "message": "already in the list"

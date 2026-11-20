@@ -726,25 +726,16 @@ function renderDomains() {
 
     hostEl.textContent = `${state.currentHost} · ${state.domains.length}`;
 
-    const all = [state.currentHost, ...state.domains];
-    all.forEach((d, i) => {
-        const label = document.createElement('label');
-        label.className = 'drow' + (i === 0 ? ' main' : '');
-
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.value = d;
-        cb.checked = i !== 0;
-
-        const bx = document.createElement('span');
-        bx.className = 'box';
+    [state.currentHost, ...state.domains].forEach((d, i) => {
+        const row = document.createElement('div');
+        row.className = 'drow' + (i === 0 ? ' main' : '');
 
         const name = document.createElement('span');
         name.className = 'name';
         name.textContent = d;
 
-        label.append(cb, bx, name);
-        box.append(label);
+        row.append(name);
+        box.append(row);
     });
 }
 
@@ -763,10 +754,6 @@ async function loadDomains() {
     const list = domain_store?.[state.currentHost];
     state.domains = Array.isArray(list) ? list : [];
     renderDomains();
-}
-
-function selectedDomains() {
-    return [...document.querySelectorAll('#dlist input:checked')].map(i => i.value);
 }
 
 /* the root of a host: "a.b.example.com" -> "example.com", "example.com" -> itself */
@@ -1012,13 +999,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
 
-    $('#btn-dom-black').addEventListener('click', async () => {
-        const added = await appendRules(selectedDomains(), 'black');
-        toast(added ? `${added} ${msg('ADDED')}` : msg('NOTHING_TO_ADD'));
-    });
-    $('#btn-dom-white').addEventListener('click', async () => {
-        const added = await appendRules(selectedDomains(), 'white');
-        toast(added ? `${added} ${msg('ADDED')}` : msg('NOTHING_TO_ADD'));
+    $('#btn-dom-add').addEventListener('click', () => {
+        addCurrentSiteToRules();
     });
     $('#btn-dom-copy').addEventListener('click', () => {
         const text = [state.currentHost, ...state.domains].join('\n');
