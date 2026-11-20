@@ -66,6 +66,17 @@ function renderView() {
     $('#view-switch').dataset.active = state.view;
     document.querySelectorAll('#view-switch .view-opt').forEach(b =>
         b.classList.toggle('active', b.dataset.view === state.view));
+    paintViewSlider();
+}
+
+// the gray slider is sized and placed on the active label itself,
+// so 'simple' and a longer word get the same neat pill
+function paintViewSlider() {
+    const act = $('#view-switch .view-opt.active');
+    if (!act) return;
+    const sl = $('#view-slider');
+    sl.style.width = `${act.offsetWidth}px`;
+    sl.style.transform = `translateX(${act.offsetLeft}px)`;
 }
 
 const pkey = p => `${p.ip}:${p.port}`;
@@ -314,9 +325,13 @@ function matches(p, q) {
         && (p.user || '') === (q.user || '') && (p.pass || '') === (q.pass || '');
 }
 
-function setCheckRes(text) {
-    $('#check-res').textContent = text;
-    $('#s-res').textContent = text;
+function setCheckRes(text, note) {
+    ['#check-res', '#s-res'].forEach(sel => {
+        const el = $(sel);
+        el.textContent = text;
+        el.classList.toggle('ok', note === 'ok');
+        el.classList.toggle('bad', note === 'bad');
+    });
 }
 
 function paintModeSwitches() {
@@ -549,13 +564,11 @@ async function checkAll() {
 
 async function checkCurrent() {
     if (!state.current) return;
-    renderStatus(`↗ ${msg('CHECKING')}`);
+    setCheckRes(`↗ ${msg('CHECKING')}`);
     const res = await send({action: 'check_current'});
-    if (!res) return;
-    const label = res.alive
-        ? `${msg('RES_ONLINE')} · ${res.ms} ms`
-        : msg(res.code === 'timeout' ? 'RES_TIMEOUT' : 'RES_DEAD');
-    renderStatus(`↗ ${label}`);
+    if (!res) return setCheckRes(`↗ ${msg('ERR')}`, 'bad');
+    if (res.alive) setCheckRes(`↗ ${msg('RES_ONLINE')} · ${res.ms} ms`, 'ok');
+    else setCheckRes(`↗ ${msg(res.code === 'timeout' ? 'RES_TIMEOUT' : 'RES_DEAD')}`, 'bad');
 }
 
 /* ---------------- import ---------------- */
@@ -756,6 +769,57 @@ function selectedDomains() {
     return [...document.querySelectorAll('#dlist input:checked')].map(i => i.value);
 }
 
+/* the root of a host: "a.b.example.com" -> "example.com", "example.com" -> itself */
+function rootDomain(host) {
+    const s = String(host || '');
+    const parts = s.split('.');
+    return parts.length <= 2 ? s : parts.slice(-2).join('.');
+}
+
+// is a rules line — the site's host, possibly with a leading "*." — part of the
+// site's cluster: the site itself, its root domain, every subdomain of the root,
+// and the third-party hosts the site called while browsing (remembered in domain_store)
+function inSiteCluster(line, site, thirdPartyHosts) {
+    let h = String(line || '').trim().toLowerCase();
+    if (!h) return false;
+    if (h.startsWith('*.')) h = h.slice(2);
+    if (!h) return false;
+
+    const s = String(site || '').trim().toLowerCase();
+    const root = rootDomain(s);
+
+    if (h === s || h === root) return true;
+    if (root && (h.endsWith('.' + root) || h.endsWith('.' + s))) return true;
+
+    return thirdPartyHosts.has(h);
+}
+
+// remove from the active profile's rules the whole cluster of the current site:
+// its own host, the root domain, every subdomain of it, and the third-party
+// domains the site called — the counterpart of "add current site"
+async function removeSiteFromRules() {
+    if (!state.currentHost) {
+        toast(msg('DOMAINS_EMPTY'));
+        return;
+    }
+    const key = rulesKey();
+    const thirdPartyHosts = new Set(
+        (state.domains || []).map(d => String(d).trim().toLowerCase()).filter(Boolean),
+    );
+
+    const kept = [];
+    let removed = 0;
+    for (const line of String(prof()[key] || '').split(/\r?\n/)) {
+        if (inSiteCluster(line, state.currentHost, thirdPartyHosts)) { removed++; continue; }
+        kept.push(line);
+    }
+    if (!removed) return toast(msg('DOMAINS_REMOVE_NONE'));
+
+    await patchProfile({[key]: kept.join('\n')});
+    renderRules();
+    toast(msg('DOMAINS_REMOVED', [String(removed)]));
+}
+
 
 /* ---------------- settings ---------------- */
 
@@ -803,13 +867,36 @@ async function switchMode(mode) {
     renderRules();
 }
 
+// success burst behind the power button, ~2s of rising bubbles
+function popBubbles() {
+    const stage = $('.s-stage');
+    if (!stage) return;
+    for (let k = 0; k < 14; k++) {
+        const b = document.createElement('span');
+        b.className = 'bubble';
+        // higher bubbles travel further, so the burst stays inside the stage
+        const y = 6 + Math.random() * 92;
+        const rise = Math.max(28, Math.min(70, 138 - y));
+        b.style.setProperty('--s', `${(3 + Math.random() * 9).toFixed(1)}px`);
+        b.style.setProperty('--dx', `${(Math.random() * 110 - 55).toFixed(0)}px`);
+        b.style.setProperty('--y', `${y.toFixed(0)}px`);
+        b.style.setProperty('--rise', `-${rise.toFixed(0)}px`);
+        b.style.setProperty('--delay', `${(Math.random() * 450).toFixed(0)}ms`);
+        stage.append(b);
+        setTimeout(() => b.remove(), 2600);
+    }
+}
+
 async function toggleTo(p) {
     if (state.connecting) return;
     state.connecting = true;
     renderStatus(); // "connecting" while the switch is in flight
+    popBubbles();
     await selectProxy(p);
     state.connecting = false;
+    setCheckRes(''); // a fresh connect: the old latency is irrelevant
     renderStatus();
+    checkCurrent(); // end-to-end ping of the newly applied proxy
 }
 
 // location arrows: step through the list, wrapping around at both ends
@@ -941,6 +1028,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             () => toast(msg('COPY_ERR')),
         );
     });
+    $('#btn-dom-remove').addEventListener('click', () => {
+        removeSiteFromRules();
+    });
 
     bindSettings();
 
@@ -950,6 +1040,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadProfiles();
     loadProfileData();
     await Promise.all([loadDomains(), refreshCurrent(), renderView()]);
+    document.fonts.ready.then(paintViewSlider); // re-measure once Manrope is loaded
 
     document.body.style.display = '';
 });

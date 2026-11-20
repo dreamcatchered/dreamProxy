@@ -134,6 +134,18 @@
   "COPY_ERR": {
     "message": "copy error"
   },
+  "DOMAINS_REMOVE": {
+    "message": "Remove site"
+  },
+  "DOMAINS_REMOVE_HINT": {
+    "message": "Removes the site, its subdomains and the domains it called from the rules"
+  },
+  "DOMAINS_REMOVE_NONE": {
+    "message": "Nothing to remove"
+  },
+  "DOMAINS_REMOVED": {
+    "message": "Removed: $1"
+  },
   "ADDED": {
     "message": "added"
   },

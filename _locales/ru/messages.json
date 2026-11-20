@@ -128,6 +128,18 @@
   "COPY_ERR": {
     "message": "ошибка копирования"
   },
+  "DOMAINS_REMOVE": {
+    "message": "Убрать сайт"
+  },
+  "DOMAINS_REMOVE_HINT": {
+    "message": "Убирает из правил сайт, его поддомены и домены, которые вызывал сайт"
+  },
+  "DOMAINS_REMOVE_NONE": {
+    "message": "Нечего убирать"
+  },
+  "DOMAINS_REMOVED": {
+    "message": "Убрано: $1"
+  },
   "ADDED": {
     "message": "добавлено"
   },
