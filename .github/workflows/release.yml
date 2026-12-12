@@ -1,0 +1,68 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read manifest version
+        id: version
+        run: |
+          python3 -c "import json;print('version='+json.load(open('manifest.json',encoding='utf-8'))['version'])" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v${{ steps.version.outputs.version }} уже выпущена. Поднимите version в manifest.json, чтобы собрать новый релиз."
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build archive
+        if: steps.check.outputs.released == 'false'
+        run: |
+          mkdir -p dist
+          zip -r -X "dist/dreamProxy-v${{ steps.version.outputs.version }}.zip" \
+            manifest.json popup.html assets _locales
+
+      - name: Validate archive
+        if: steps.check.outputs.released == 'false'
+        run: |
+          python3 - <<'PY'
+          import glob, json, zipfile, sys
+          path = glob.glob('dist/*.zip')[0]
+          with zipfile.ZipFile(path) as z:
+              names = z.namelist()
+              assert 'manifest.json' in names, 'manifest.json must be at archive root'
+              manifest = json.load(z.open('manifest.json'))
+              assert str(manifest.get('manifest_version')) == '3', 'manifest_version must be 3'
+              bad = [n for n in names if n.startswith(('.git', '.github')) or n.endswith(('.pem', '.key', '.env', '.log'))]
+              assert not bad, 'unexpected files: %s' % bad
+          print('ok:', path, manifest['name'], manifest['version'], len(names), 'files')
+          PY
+
+      - name: Publish release
+        if: steps.check.outputs.released == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" dist/*.zip \
+            --title "dreamProxy v${{ steps.version.outputs.version }}" \
+            --notes "Автоматическая сборка из коммита ${{ github.sha }}. Версия взята из manifest.json."

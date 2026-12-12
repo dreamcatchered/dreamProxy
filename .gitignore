@@ -1,4 +1,25 @@
-﻿.playwright-mcp/
+﻿# Инструменты разработчика и Playwright
+.playwright-mcp/
 node_modules/
-*.log
 
+# Артефакты сборки
+dist/
+*.zip
+
+# Логи и временные файлы
+*.log
+*.tmp
+*.bak
+
+# Секреты и локальная конфигурация
+.env
+.env.*
+*.pem
+*.key
+
+# ОС и IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
